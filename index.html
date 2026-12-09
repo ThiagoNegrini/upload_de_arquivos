@@ -424,7 +424,7 @@
   <div class="card hidden" id="telaUpload">
     <div class="upload-header">
       <div class="upload-logo-area">
-        <img src="" alt="Logotipo UESP" id="imgLogoEscola">
+        <img alt="Logotipo UESP" id="imgLogoEscola">
       </div>
       <div class="upload-cabecalho-texto">
         <h2>
@@ -900,7 +900,103 @@ function aplicarComportamentoEntrega() {
     info.innerHTML = '';
   }
 }
+/* ============================================================
+   LOGO — carrega o logo da escola (ou UESP para admin)
+   ============================================================ */
+let requisicaoLogoEscola = 0;
 
+async function atualizarLogoAposLogin(resultado) {
+  console.log('[logo] Iniciando. Resultado login:', {
+    ehAdmin: resultado.ehAdministrador,
+    escola: resultado.nomeEscolaVinculada || resultado.nomeEscola,
+    grupo: resultado.grupoVinculado
+  });
+
+  const img = document.getElementById('imgLogoEscola');
+  if (!img) { console.error('[logo] imgLogoEscola NÃO EXISTE no DOM'); return; }
+
+  const minha = ++requisicaoLogoEscola;
+  img.onload = null; img.onerror = null;
+  img.removeAttribute('src');
+  img.alt = '';
+  img.style.display = 'none';
+
+  const ehAdmin = resultado.ehAdministrador === true;
+
+  // === ADMIN: busca logo UESP ===
+  if (ehAdmin) {
+    try {
+      console.log('[logo] Admin — buscando obterLogoUESP');
+      const params = new URLSearchParams({ acao: 'obterLogoUESP' });
+      const response = await fetch(URL_SCRIPT, { method: 'POST', mode: 'cors', body: params });
+      const data = await response.json();
+      console.log('[logo] obterLogoUESP retornou:', {
+        sucesso: data.sucesso,
+        temDataUri: !!data.dataUri,
+        tamanho: data.dataUri ? data.dataUri.length : 0,
+        mensagem: data.mensagem
+      });
+      if (minha !== requisicaoLogoEscola) return;
+      if (response.ok && data.sucesso && data.dataUri) {
+        img.onload = function () {
+          if (minha !== requisicaoLogoEscola) return;
+          img.style.display = 'block';
+          console.log('[logo] ✅ Logo UESP exibido');
+        };
+        img.onerror = function () {
+          console.error('[logo] ❌ Erro ao decodificar dataUri UESP');
+          img.style.display = 'none';
+          img.removeAttribute('src');
+        };
+        img.alt = 'Logotipo UESP';
+        img.src = data.dataUri;
+      } else {
+        console.warn('[logo] ❌ UESP sem dataUri válido');
+      }
+    } catch (e) { console.error('[logo] Erro fetch UESP:', e); }
+    return;
+  }
+
+  // === USUÁRIO COMUM: busca logo da escola ===
+  const escola = String(resultado.nomeEscolaVinculada || resultado.nomeEscola || '').trim();
+  const grupo = String(resultado.grupoVinculado || '').trim();
+
+  if (!escola) {
+    console.warn('[logo] ❌ Usuário sem escola vinculada — não busca logo');
+    return;
+  }
+
+  try {
+    console.log('[logo] Buscando obterLogoEscola:', { escola, grupo });
+    const params = new URLSearchParams({ acao: 'obterLogoEscola', escola, grupo });
+    const response = await fetch(URL_SCRIPT, { method: 'POST', mode: 'cors', body: params });
+    const data = await response.json();
+    console.log('[logo] obterLogoEscola retornou:', {
+      sucesso: data.sucesso,
+      temDataUri: !!data.dataUri,
+      tamanho: data.dataUri ? data.dataUri.length : 0,
+      nomeArquivo: data.nomeArquivo,
+      mensagem: data.mensagem
+    });
+    if (minha !== requisicaoLogoEscola) return;
+    if (response.ok && data.sucesso && data.dataUri) {
+      img.onload = function () {
+        if (minha !== requisicaoLogoEscola) return;
+        img.style.display = 'block';
+        console.log('[logo] ✅ Logo da escola exibido:', escola);
+      };
+      img.onerror = function () {
+        console.error('[logo] ❌ Erro ao decodificar dataUri da escola');
+        img.style.display = 'none';
+        img.removeAttribute('src');
+      };
+      img.alt = 'Pavilhão de ' + escola;
+      img.src = data.dataUri;
+    } else {
+      console.warn('[logo] ❌ Escola sem dataUri válido:', data.mensagem);
+    }
+  } catch (e) { console.error('[logo] Erro fetch escola:', e); }
+}
 /* =====================================================================
    LOGIN
 ===================================================================== */
@@ -951,6 +1047,13 @@ async function efetuarLogin() {
 
     ehLoginFotosAtual = false;
     ehAdminAtual = resultado.ehAdministrador === true;
+  mostrarTela('telaUpload');
+atualizarLogoAposLogin(resultado);   // ← aqui, depois de mostrar a tela
+aplicarComportamentoEntrega();
+iniciarContadorPrazo();
+carregarMeusArquivos();
+carregarPendencias();
+   
 
     // Admin panel
     document.getElementById('consultaArquivosAdmin').classList.toggle('hidden', !ehAdminAtual);
